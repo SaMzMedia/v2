@@ -107,6 +107,25 @@ class database
     }
 
     /**
+     * @param string $query
+     * @return mysqli_stmt|false
+     */
+    public function prepare(string $query): mysqli_stmt|false
+    {
+        $this->last_query = $query;
+        $this->queries[]  = $query;
+        $this->num_queries++;
+        $stmt = mysqli_prepare($this->connection_id, $query);
+        if ($stmt === false) {
+            error_critical(mysqli_errno($this->connection_id) . ': '
+                . mysqli_error($this->connection_id),
+                'Attempted to prepare query: ' . nl2br($query),
+                debug_backtrace());
+        }
+        return $stmt;
+    }
+
+    /**
      * @param $query
      * @return mysqli_result|bool
      */

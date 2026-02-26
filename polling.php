@@ -32,12 +32,15 @@ if ($_POST['choice'] && $_POST['poll'])
         $h->endpage();
         exit;
     }
-    $check_q =
-            $db->query(
+    $check_stmt =
+            $db->prepare(
                     "SELECT COUNT(`id`)
                      FROM `polls`
                      WHERE `active` = '1'
-                     AND `id` = {$_POST['poll']}");
+                     AND `id` = ?");
+    $check_stmt->bind_param("i", $_POST['poll']);
+    $check_stmt->execute();
+    $check_q = $check_stmt->get_result();
     if ($db->fetch_single($check_q) == 0)
     {
         $db->free_result($check_q);
@@ -48,16 +51,21 @@ if ($_POST['choice'] && $_POST['poll'])
     }
     $db->free_result($check_q);
     $ir['voted'][$_POST['poll']] = $_POST['choice'];
-    $ser = $db->escape(serialize($ir['voted']));
-    $db->query(
+    $ser = serialize($ir['voted']);
+    $upd_stmt = $db->prepare(
             "UPDATE `users`
-    		 SET `voted` = '$ser'
-    		 WHERE `userid` = $userid");
-    $db->query(
+             SET `voted` = ?
+             WHERE `userid` = ?");
+    $upd_stmt->bind_param("si", $ser, $userid);
+    $upd_stmt->execute();
+    $poll_col = 'voted' . (int)$_POST['choice'];
+    $poll_stmt = $db->prepare(
             "UPDATE `polls`
-             SET `voted{$_POST['choice']}` = `voted{$_POST['choice']}` + 1,
+             SET `{$poll_col}` = `{$poll_col}` + 1,
              `votes` = `votes` + 1
-             WHERE `active` = '1' AND `id` = {$_POST['poll']}");
+             WHERE `active` = '1' AND `id` = ?");
+    $poll_stmt->bind_param("i", $_POST['poll']);
+    $poll_stmt->execute();
     echo "Your vote has been cast.<br />
 	&gt; <a href='polling.php'>Back To Polling Booth</a>";
 }

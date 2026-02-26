@@ -32,13 +32,15 @@ if (empty($username) || empty($password))
 	You did not fill in the login form!<br />
 	<a href='login.php'>&gt; Back</a>");
 }
-$form_username = $db->escape(stripslashes($username));
+$raw_username = stripslashes($username);
 $raw_password = stripslashes($password);
-$uq =
-        $db->query(
-                "SELECT `userid`, `userpass`, `pass_salt`
-                 FROM `users`
-                 WHERE `login_name` = '$form_username'");
+$stmt = $db->prepare(
+        "SELECT `userid`, `userpass`, `pass_salt`
+         FROM `users`
+         WHERE `login_name` = ?");
+$stmt->bind_param("s", $raw_username);
+$stmt->execute();
+$uq = $stmt->get_result();
 if ($db->num_rows($uq) == 0)
 {
     $db->free_result($uq);
@@ -61,12 +63,12 @@ else
         }
         $salt = generate_pass_salt();
         $enc_psw = encode_password($mem['userpass'], $salt, true);
-        $e_salt = $db->escape($salt); // in case of changed salt function
-        $e_encpsw = $db->escape($enc_psw); // ditto for password encoder
-        $db->query(
+        $stmt2 = $db->prepare(
                 "UPDATE `users`
-        		 SET `pass_salt` = '{$e_salt}', `userpass` = '{$e_encpsw}'
-        		 WHERE `userid` = {$mem['userid']}");
+                 SET `pass_salt` = ?, `userpass` = ?
+                 WHERE `userid` = ?");
+        $stmt2->bind_param("ssi", $salt, $enc_psw, $mem['userid']);
+        $stmt2->execute();
     }
     else
     {
@@ -84,19 +86,22 @@ else
     session_regenerate_id();
     $_SESSION['loggedin'] = 1;
     $_SESSION['userid'] = $mem['userid'];
-    $IP = $db->escape($_SERVER['REMOTE_ADDR']);
-    $db->query(
+    $IP = $_SERVER['REMOTE_ADDR'];
+    $request_time = (int)$_SERVER['REQUEST_TIME'];
+    $stmt3 = $db->prepare(
             "UPDATE `users`
-             SET `lastip_login` = '$IP', `last_login` = "
-                    . $_SERVER['REQUEST_TIME']
-                    . "
-             WHERE `userid` = {$mem['userid']}");
+             SET `lastip_login` = ?, `last_login` = ?
+             WHERE `userid` = ?");
+    $stmt3->bind_param("sii", $IP, $request_time, $mem['userid']);
+    $stmt3->execute();
     if ($set['validate_period'] == 'login' && $set['validate_on'])
     {
-        $db->query(
+        $stmt4 = $db->prepare(
                 "UPDATE `users`
                  SET `verified` = 0
-                 WHERE `userid` = {$mem['userid']}");
+                 WHERE `userid` = ?");
+        $stmt4->bind_param("i", $mem['userid']);
+        $stmt4->execute();
     }
     $loggedin_url = 'https://' . determine_game_urlbase() . '/loggedin.php';
     header("Location: {$loggedin_url}");

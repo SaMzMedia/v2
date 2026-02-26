@@ -59,15 +59,19 @@ if (isset($_POST['stat']) && $_POST['amnt'])
         {
             $gain /= 2;
         }
-        $db->query(
+        $stmt = $db->prepare(
                 "UPDATE `userstats`
-        		 SET `{$stat}` = `{$stat}` + $gain
-        		 WHERE `userid` = $userid");
-        $db->query(
+                 SET `{$stat}` = `{$stat}` + ?
+                 WHERE `userid` = ?");
+        $stmt->bind_param("di", $gain, $userid);
+        $stmt->execute();
+        $stmt2 = $db->prepare(
                 "UPDATE `users`
-                 SET `will` = {$ir['will']},
-                 `energy` = `energy` - {$_POST['amnt']}
-                 WHERE `userid` = $userid");
+                 SET `will` = ?,
+                 `energy` = `energy` - ?
+                 WHERE `userid` = ?");
+        $stmt2->bind_param("iii", $ir['will'], $_POST['amnt'], $userid);
+        $stmt2->execute();
         $inc = $ir[$stat] + $gain;
         $inc2 = $ir['energy'] - $_POST['amnt'];
         if ($stat == 'strength')

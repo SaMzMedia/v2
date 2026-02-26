@@ -82,25 +82,28 @@ if (!empty($username))
 			&gt; <a href='register.php'>Back</a>";
         register_footer();
     }
-    $e_gender = $db->escape(stripslashes($_POST['gender']));
+    $gender = stripslashes($_POST['gender']);
     $sm = 100;
     if (isset($_POST['promo']) && $_POST['promo'] == 'Your Promo Code Here')
     {
         $sm += 100;
     }
-    $e_username = $db->escape($username);
-    $e_email = $db->escape(stripslashes($_POST['email']));
-    $q =
-            $db->query(
+    $email = stripslashes($_POST['email']);
+    $stmt_un = $db->prepare(
                     "SELECT COUNT(`userid`)
                      FROM `users`
-                     WHERE `username` = '{$e_username}'
-                     OR `login_name` = '{$e_username}'");
-    $q2 =
-            $db->query(
+                     WHERE `username` = ?
+                     OR `login_name` = ?");
+    $stmt_un->bind_param("ss", $username, $username);
+    $stmt_un->execute();
+    $q = $stmt_un->get_result();
+    $stmt_em = $db->prepare(
                     "SELECT COUNT(`userid`)
     				 FROM `users`
-    				 WHERE `email` = '{$e_email}'");
+    				 WHERE `email` = ?");
+    $stmt_em->bind_param("s", $email);
+    $stmt_em->execute();
+    $q2 = $stmt_em->get_result();
     $u_check = $db->fetch_single($q);
     $e_check = $db->fetch_single($q2);
     $db->free_result($q);
@@ -137,14 +140,16 @@ if (!empty($username))
         $_POST['ref'] =
                 (isset($_POST['ref']) && is_numeric($_POST['ref']))
                         ? abs(intval($_POST['ref'])) : '';
-        $IP = $db->escape($_SERVER['REMOTE_ADDR']);
+        $IP = $_SERVER['REMOTE_ADDR'];
         if ($_POST['ref'])
         {
-            $q =
-                    $db->query(
+            $ref_stmt = $db->prepare(
                             "SELECT `lastip`
                              FROM `users`
-                             WHERE `userid` = {$_POST['ref']}");
+                             WHERE `userid` = ?");
+            $ref_stmt->bind_param("i", $_POST['ref']);
+            $ref_stmt->execute();
+            $q = $ref_stmt->get_result();
             if ($db->num_rows($q) == 0)
             {
                 $db->free_result($q);
@@ -162,10 +167,9 @@ if (!empty($username))
             }
         }
         $salt = generate_pass_salt();
-        $e_salt = $db->escape($salt);
         $encpsw = encode_password($base_pw, $salt);
-        $e_encpsw = $db->escape($encpsw);
-        $db->query(
+        $signedup = time();
+        $ins_usr_stmt = $db->prepare(
                 "INSERT INTO `users`
                  (`username`, `login_name`, `userpass`, `level`,
                  `money`, `crystals`, `donatordays`, `user_level`,
@@ -173,29 +177,37 @@ if (!empty($username))
                  `maxbrave`, `hp`, `maxhp`, `location`, `gender`,
                  `signedup`, `email`, `bankmoney`, `lastip`,
                  `lastip_signup`, `pass_salt`)
-                 VALUES('{$e_username}', '{$e_username}', '{$e_encpsw}', 1,
-                 $sm, 0, 0, 1, 12, 12, 100, 100, 5, 5, 100, 100, 1,
-                 '{$e_gender}', " . time()
-                        . ",'{$e_email}', -1, '$IP',
-                 '$IP', '{$e_salt}')");
+                 VALUES(?, ?, ?, 1,
+                 ?, 0, 0, 1, 12, 12, 100, 100, 5, 5, 100, 100, 1,
+                 ?, ?, ?, -1, ?,
+                 ?, ?)");
+        $ins_usr_stmt->bind_param("sssississss", $username, $username,
+                $encpsw, $sm, $gender, $signedup, $email, $IP, $IP, $salt);
+        $ins_usr_stmt->execute();
         $i = $db->insert_id();
-        $db->query(
+        $ins_stats_stmt = $db->prepare(
                 "INSERT INTO `userstats`
-        	     VALUES($i, 10, 10, 10, 10, 10)");
+        	     VALUES(?, 10, 10, 10, 10, 10)");
+        $ins_stats_stmt->bind_param("i", $i);
+        $ins_stats_stmt->execute();
 
         if ($_POST['ref'])
         {
-            $db->query(
+            $upd_ref_stmt = $db->prepare(
                     "UPDATE `users`
                      SET `crystals` = `crystals` + 2
-                     WHERE `userid` = {$_POST['ref']}");
+                     WHERE `userid` = ?");
+            $upd_ref_stmt->bind_param("i", $_POST['ref']);
+            $upd_ref_stmt->execute();
             event_add($_POST['ref'],
                 "For referring $username to the game, you have earned 2 valuable crystals!");
-            $e_rip = $db->escape($rem_IP);
-            $db->query(
+            $ref_time = time();
+            $ins_ref_stmt = $db->prepare(
                     "INSERT INTO `referals`
-                     VALUES(NULL, {$_POST['ref']}, $i, " . time()
-                            . ", '{$e_rip}', '$IP')");
+                     VALUES(NULL, ?, ?, ?, ?, ?)");
+            $ins_ref_stmt->bind_param("iiiss", $_POST['ref'], $i, $ref_time,
+                    $rem_IP, $IP);
+            $ins_ref_stmt->execute();
         }
         echo "You have signed up, enjoy the game.<br />
 		&gt; <a href='login.php'>Login</a>";

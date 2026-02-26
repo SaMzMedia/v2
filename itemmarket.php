@@ -158,14 +158,16 @@ function itemm_remove(): void
         $h->endpage();
         exit;
     }
-    $q =
-            $db->query(
+    $stmt = $db->prepare(
                     "SELECT `imITEM`, `imQTY`, `imADDER`, `imID`, `itmname`
                     FROM `itemmarket` AS `im`
                     INNER JOIN `items` AS `i`
                     ON `im`.`imITEM` = `i`.`itmid`
-                    WHERE `im`.`imID` = {$_GET['ID']}
-                    AND `im`.`imADDER` = $userid");
+                    WHERE `im`.`imID` = ?
+                    AND `im`.`imADDER` = ?");
+    $stmt->bind_param("ii", $_GET['ID'], $userid);
+    $stmt->execute();
+    $q = $stmt->get_result();
     if ($db->num_rows($q) == 0)
     {
         echo "Error, either this item does not exist, or you are not the owner.
@@ -178,16 +180,19 @@ function itemm_remove(): void
     $r = $db->fetch_row($q);
     item_add($userid, (int) $r['imITEM'], $r['imQTY']);
     $i = ($db->insert_id()) ? $db->insert_id() : 99999;
-    $db->query("DELETE FROM `itemmarket`
-    			WHERE `imID` = {$_GET['ID']}");
+    $del_stmt = $db->prepare("DELETE FROM `itemmarket` WHERE `imID` = ?");
+    $del_stmt->bind_param("i", $_GET['ID']);
+    $del_stmt->execute();
     $imr_log =
-            $db->escape(
-                    "{$ir['username']} removed {$r['itmname']} x {$r['imQTY']}"
-                            . ' from the item market.');
-    $db->query(
+            "{$ir['username']} removed {$r['itmname']} x {$r['imQTY']}"
+                    . ' from the item market.';
+    $now = time();
+    $ins_stmt = $db->prepare(
             "INSERT INTO `imremovelogs`
-             VALUES (NULL, {$r['imITEM']}, {$r['imADDER']}, $userid,
-             {$r['imID']}, $i, " . time() . ", '{$imr_log}')");
+             VALUES (NULL, ?, ?, ?, ?, ?, ?, ?)");
+    $ins_stmt->bind_param("iiiiiis", $r['imITEM'], $r['imADDER'], $userid,
+            $r['imID'], $i, $now, $imr_log);
+    $ins_stmt->execute();
     echo '
 	Item removed from market!
 <br />
@@ -209,14 +214,16 @@ function item_buy(): void
                     ? abs(intval($_POST['QTY'])) : '';
     if ($_GET['ID'] && !$_POST['QTY'])
     {
-        $q =
-                $db->query(
+        $stmt = $db->prepare(
                         "SELECT `imADDER`, `imCURRENCY`, `imPRICE`, `imQTY`,
                          `imITEM`, `imID`, `itmname`
                          FROM `itemmarket` AS `im`
                          INNER JOIN `items` AS `i`
                          ON `i`.`itmid` = `im`.`imITEM`
-                         WHERE `im`.`imID` = {$_GET['ID']}");
+                         WHERE `im`.`imID` = ?");
+        $stmt->bind_param("i", $_GET['ID']);
+        $stmt->execute();
+        $q = $stmt->get_result();
         if ($db->num_rows($q) == 0)
         {
             $db->free_result($q);
@@ -253,14 +260,16 @@ function item_buy(): void
     }
     else
     {
-        $q =
-                $db->query(
+        $stmt2 = $db->prepare(
                         "SELECT `imADDER`, `imCURRENCY`, `imPRICE`, `imQTY`,
                          `imITEM`, `imID`, `itmname`
                          FROM `itemmarket` AS `im`
                          INNER JOIN `items` AS `i`
                          ON `i`.`itmid` = `im`.`imITEM`
-                         WHERE `im`.`imID` = {$_GET['ID']}");
+                         WHERE `im`.`imID` = ?");
+        $stmt2->bind_param("i", $_GET['ID']);
+        $stmt2->execute();
+        $q = $stmt2->get_result();
         if (!$db->num_rows($q))
         {
             $db->free_result($q);
@@ -290,6 +299,11 @@ function item_buy(): void
             exit;
         }
         $curr = $r['imCURRENCY'];
+        if (!in_array($curr, ['money', 'crystals'], true)) {
+            echo 'Invalid currency.<br />&gt; <a href="itemmarket.php">Back</a>';
+            $h->endpage();
+            exit;
+        }
         $final_price = (int)($r['imPRICE'] * $_POST['QTY']);
         if ($final_price > $ir[$curr])
         {
@@ -318,27 +332,32 @@ function item_buy(): void
         $i = ($db->insert_id()) ? $db->insert_id() : 99999;
         if ($_POST['QTY'] == $r['imQTY'])
         {
-            $db->query(
-                    "DELETE FROM `itemmarket`
-            			WHERE `imID` = {$_GET['ID']}");
+            $del_stmt = $db->prepare("DELETE FROM `itemmarket` WHERE `imID` = ?");
+            $del_stmt->bind_param("i", $_GET['ID']);
+            $del_stmt->execute();
         }
         elseif ($_POST['QTY'] < $r['imQTY'])
         {
-            $db->query(
+            $upd_qty_stmt = $db->prepare(
                     'UPDATE `itemmarket`
-                     SET `imQTY` = `imQTY` - ' . $_POST['QTY']
-                            . '
-                     WHERE `imID` = ' . $_GET['ID']);
+                     SET `imQTY` = `imQTY` - ?
+                     WHERE `imID` = ?');
+            $upd_qty_stmt->bind_param("ii", $_POST['QTY'], $_GET['ID']);
+            $upd_qty_stmt->execute();
         }
 
-        $db->query(
+        $upd_buyer_stmt = $db->prepare(
                 "UPDATE `users`
-                SET `$curr` = `$curr` - {$final_price}
-                WHERE `userid` = $userid");
-        $db->query(
+                SET `{$curr}` = `{$curr}` - ?
+                WHERE `userid` = ?");
+        $upd_buyer_stmt->bind_param("ii", $final_price, $userid);
+        $upd_buyer_stmt->execute();
+        $upd_seller_stmt = $db->prepare(
                 "UPDATE `users`
-                SET `$curr` = `$curr` + {$final_price}
-                WHERE `userid` = {$r['imADDER']}");
+                SET `{$curr}` = `{$curr}` + ?
+                WHERE `userid` = ?");
+        $upd_seller_stmt->bind_param("ii", $final_price, $r['imADDER']);
+        $upd_seller_stmt->execute();
         if ($curr == 'money')
         {
             event_add($r['imADDER'],
@@ -347,16 +366,17 @@ function item_buy(): void
                 . ' from the market for '
                 . money_formatter($final_price) . '.');
             $imb_log =
-                    $db->escape(
-                            "{$ir['username']} bought {$r['itmname']} x{$r['imQTY']}"
-                                    . ' from the item market for '
-                                    . money_formatter($final_price)
-                                    . " from user ID {$r['imADDER']}");
-            $db->query(
+                    "{$ir['username']} bought {$r['itmname']} x{$r['imQTY']}"
+                            . ' from the item market for '
+                            . money_formatter($final_price)
+                            . " from user ID {$r['imADDER']}";
+            $now = time();
+            $ins_stmt = $db->prepare(
                     "INSERT INTO `imbuylogs`
-                     VALUES (NULL, {$r['imITEM']}, {$r['imADDER']}, $userid,
-                     {$final_price}, {$r['imID']}, {$i}, " . time()
-                            . ", '{$imb_log}')");
+                     VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $ins_stmt->bind_param("iiiiiiis", $r['imITEM'], $r['imADDER'],
+                    $userid, $final_price, $r['imID'], $i, $now, $imb_log);
+            $ins_stmt->execute();
             echo "
 			You bought the {$r['itmname']} x{$_POST['QTY']} from the market for "
                     . money_formatter($final_price) . '.';
@@ -369,16 +389,17 @@ function item_buy(): void
                 . ' from the market for '
                 . number_format($final_price) . ' crystals.');
             $imb_log =
-                    $db->escape(
-                            "{$ir['username']} bought {$r['itmname']} x{$r['imQTY']}"
-                                    . ' from the item market for '
-                                    . number_format($final_price)
-                                    . " crystals from user ID {$r['imADDER']}");
-            $db->query(
+                    "{$ir['username']} bought {$r['itmname']} x{$r['imQTY']}"
+                            . ' from the item market for '
+                            . number_format($final_price)
+                            . " crystals from user ID {$r['imADDER']}";
+            $now = time();
+            $ins_stmt2 = $db->prepare(
                     "INSERT INTO `imbuylogs`
-                     VALUES (NULL, {$r['imITEM']}, {$r['imADDER']}, $userid,
-                     {$final_price}, {$r['imID']}, {$i}, " . time()
-                            . ", '{$imb_log}')");
+                     VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $ins_stmt2->bind_param("iiiiiiis", $r['imITEM'], $r['imADDER'],
+                    $userid, $final_price, $r['imID'], $i, $now, $imb_log);
+            $ins_stmt2->execute();
             echo "
 			You bought the {$r['itmname']} x{$_POST['QTY']} from the market for "
                     . number_format($final_price) . ' crystals.';
@@ -403,13 +424,15 @@ function item_gift1(): void
         $h->endpage();
         exit;
     }
-    $q =
-            $db->query(
+    $stmt = $db->prepare(
                     "SELECT `imCURRENCY`, `imPRICE`, `imQTY`, `itmname`
                      FROM `itemmarket` AS `im`
                      INNER JOIN `items` AS `i`
                      ON `i`.`itmid` = `im`.`imITEM`
-                     WHERE `im`.`imID` = {$_GET['ID']}");
+                     WHERE `im`.`imID` = ?");
+    $stmt->bind_param("i", $_GET['ID']);
+    $stmt->execute();
+    $q = $stmt->get_result();
     if ($db->num_rows($q) == 0)
     {
         echo "
@@ -491,11 +514,13 @@ function item_gift2(): void
     {
         csrf_error('gift1&amp;ID=' . $_GET['ID']);
     }
-    $query_user_exist =
-            $db->query(
+    $chk_stmt = $db->prepare(
                     "SELECT COUNT(`userid`)
                      FROM `users`
-                     WHERE `userid` = {$_POST['user']}");
+                     WHERE `userid` = ?");
+    $chk_stmt->bind_param("i", $_POST['user']);
+    $chk_stmt->execute();
+    $query_user_exist = $chk_stmt->get_result();
     if ($db->fetch_single($query_user_exist) == 0)
     {
         echo '
@@ -507,14 +532,16 @@ function item_gift2(): void
         exit;
     }
     $db->free_result($query_user_exist);
-    $q =
-            $db->query(
+    $mkt_stmt = $db->prepare(
                     "SELECT `imADDER`, `imCURRENCY`, `imPRICE`, `imQTY`,
                     `imITEM`, `imID`, `itmname`
                     FROM `itemmarket` AS `im`
                     INNER JOIN `items` AS `i`
                     ON `i`.`itmid` = `im`.`imITEM`
-                    WHERE `im`.`imID` = {$_POST['ID']}");
+                    WHERE `im`.`imID` = ?");
+    $mkt_stmt->bind_param("i", $_POST['ID']);
+    $mkt_stmt->execute();
+    $q = $mkt_stmt->get_result();
     if ($db->num_rows($q) == 0)
     {
         echo '
@@ -537,6 +564,11 @@ function item_gift2(): void
         exit;
     }
     $curr = $r['imCURRENCY'];
+    if (!in_array($curr, ['money', 'crystals'], true)) {
+        echo 'Invalid currency.<br />&gt; <a href="itemmarket.php">Back</a>';
+        $h->endpage();
+        exit;
+    }
     $final_price = $r['imPRICE'] * $_POST['QTY'];
     if ($final_price > $ir[$curr])
     {
@@ -576,21 +608,36 @@ function send_gift(array $data, string $currency, int $final_price): void
     item_add($_POST['user'], (int) $data['imITEM'], $_POST['QTY']);
     $i = ($db->insert_id()) ? $db->insert_id() : 99999;
     if ($_POST['QTY'] == $data['imQTY']) {
-        $db->query("DELETE FROM `itemmarket` WHERE `imID` = {$_POST['ID']}");
+        $del_s = $db->prepare("DELETE FROM `itemmarket` WHERE `imID` = ?");
+        $del_s->bind_param("i", $_POST['ID']);
+        $del_s->execute();
     } elseif ($_POST['QTY'] < $data['imQTY']) {
-        $db->query('UPDATE `itemmarket` SET `imQTY` = `imQTY` - ' . $_POST['QTY'] . ' WHERE `imID` = ' . $_POST['ID']);
+        $upd_qty_s = $db->prepare('UPDATE `itemmarket` SET `imQTY` = `imQTY` - ? WHERE `imID` = ?');
+        $upd_qty_s->bind_param("ii", $_POST['QTY'], $_POST['ID']);
+        $upd_qty_s->execute();
     }
-    $db->query("UPDATE `users` SET `$currency` = `$currency` - {$final_price} WHERE `userid`= $userid");
-    $db->query("UPDATE `users` SET `$currency` = `$currency` + {$final_price} WHERE `userid` = {$data['imADDER']}");
+    $upd_b_s = $db->prepare("UPDATE `users` SET `{$currency}` = `{$currency}` - ? WHERE `userid` = ?");
+    $upd_b_s->bind_param("ii", $final_price, $userid);
+    $upd_b_s->execute();
+    $upd_s_s = $db->prepare("UPDATE `users` SET `{$currency}` = `{$currency}` + ? WHERE `userid` = ?");
+    $upd_s_s->bind_param("ii", $final_price, $data['imADDER']);
+    $upd_s_s->execute();
     $my_name = '<a href="viewuser.php?u='.$userid.'">'.$ir['username'].'</a>';
     $cost = $currency === 'money' ? money_formatter($final_price) : number_format($final_price);
     event_add($data['imADDER'], $my_name." bought your {$data['itmname']} x{$_POST['QTY']} item(s) from the market for " . $cost . '.');
     event_add($_POST['user'], $my_name . " bought you {$data['itmname']} x{$_POST['QTY']} from the item market as a gift.");
-    $u = $db->query("SELECT `username` FROM `users` WHERE `userid` = {$_POST['user']}");
+    $u_stmt = $db->prepare("SELECT `username` FROM `users` WHERE `userid` = ?");
+    $u_stmt->bind_param("i", $_POST['user']);
+    $u_stmt->execute();
+    $u = $u_stmt->get_result();
     $uname = $db->fetch_single($u);
     $db->free_result($u);
-    $img_log = $db->escape("{$ir['username']} bought {$data['itmname']} x{$data['imQTY']} from the item market for " . $cost . " from user ID {$data['imADDER']} as a gift for $uname [{$_POST['user']}]");
-    $db->query("INSERT INTO `imbuylogs` VALUES (NULL, {$data['imITEM']}, {$data['imADDER']}, $userid, {$final_price}, {$data['imID']}, $i, " . time() . ", '{$img_log}')");
+    $img_log = "{$ir['username']} bought {$data['itmname']} x{$data['imQTY']} from the item market for " . $cost . " from user ID {$data['imADDER']} as a gift for $uname [{$_POST['user']}]";
+    $now = time();
+    $ins_s = $db->prepare("INSERT INTO `imbuylogs` VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)");
+    $ins_s->bind_param("iiiiiiis", $data['imITEM'], $data['imADDER'], $userid,
+            $final_price, $data['imID'], $i, $now, $img_log);
+    $ins_s->execute();
     echo "You bought the {$data['itmname']} from the market for " . $cost . " and sent the gift to $uname.";
 }
 $h->endpage();

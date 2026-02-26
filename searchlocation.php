@@ -18,11 +18,14 @@ if (!$_POST['location'])
 }
 else
 {
-    $check_it =
-            $db->query(
+    $check_stmt =
+            $db->prepare(
                     'SELECT `cityid`
                      FROM `cities`
-                     WHERE `cityid` = ' . $_POST['location']);
+                     WHERE `cityid` = ?');
+    $check_stmt->bind_param("i", $_POST['location']);
+    $check_stmt->execute();
+    $check_it = $check_stmt->get_result();
     if ($db->num_rows($check_it) == 0)
     {
         $db->free_result($check_it);
@@ -31,13 +34,16 @@ else
         exit;
     }
     $db->free_result($check_it);
-    $q =
-            $db->query(
+    $loc_stmt =
+            $db->prepare(
                     "SELECT `userid`, `level`, `money`, `crystals`, `username`
                      FROM `users`
-                     WHERE `location` = '{$_POST['location']}'
+                     WHERE `location` = ?
                      ORDER BY `username`
                      LIMIT 100");
+    $loc_stmt->bind_param("i", $_POST['location']);
+    $loc_stmt->execute();
+    $q = $loc_stmt->get_result();
     echo $db->num_rows($q)
             . ' players found. <br />
 	<table width="70%" cellpadding="1" cellspacing="1" class="table">

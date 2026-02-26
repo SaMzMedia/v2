@@ -27,12 +27,14 @@ elseif (((strlen($_POST['name']) > 32) OR (strlen($_POST['name']) < 3)))
 }
 else
 {
-    $e_name_check = '%' . $db->escape($_POST['name']) . '%';
-    $q =
-            $db->query(
-                    "SELECT `userid`, `username`, `level`, `money`, `crystals`
-                     FROM `users`
-                     WHERE `username` LIKE ('{$e_name_check}')");
+    $like_param = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $_POST['name']) . '%';
+    $stmt = $db->prepare(
+            "SELECT `userid`, `username`, `level`, `money`, `crystals`
+             FROM `users`
+             WHERE `username` LIKE (?)");
+    $stmt->bind_param("s", $like_param);
+    $stmt->execute();
+    $q = $stmt->get_result();
     echo $db->num_rows($q)
             . ' players found. <br />
 	<table width="70%" cellpadding="1" cellspacing="1" class="table">

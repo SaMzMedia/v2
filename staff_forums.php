@@ -46,11 +46,11 @@ function addforum(): void
                     && preg_match(
                             "/^[a-z0-9_]+([\\s]{1}[a-z0-9_]|[a-z0-9_])+$/i",
                             $_POST['name']))
-                    ? $db->escape(strip_tags(stripslashes($_POST['name'])))
+                    ? strip_tags(stripslashes($_POST['name']))
                     : '';
     $desc =
             (isset($_POST['desc']))
-                    ? $db->escape(strip_tags(stripslashes($_POST['desc'])))
+                    ? strip_tags(stripslashes($_POST['desc']))
                     : '';
     $auth =
             (isset($_POST['auth'])
@@ -60,11 +60,13 @@ function addforum(): void
     {
         staff_csrf_stdverify('staff_addforum',
                 'staff_forums.php?action=addforum');
-        $q =
-                $db->query(
+        $chk_stmt = $db->prepare(
                         "SELECT COUNT(`ff_id`)
                          FROM `forum_forums`
-                         WHERE `ff_name` = '{$name}'");
+                         WHERE `ff_name` = ?");
+        $chk_stmt->bind_param("s", $name);
+        $chk_stmt->execute();
+        $q = $chk_stmt->get_result();
         if ($db->fetch_single($q))
         {
             $db->free_result($q);
@@ -74,11 +76,13 @@ function addforum(): void
             exit;
         }
         $db->free_result($q);
-        $db->query(
+        $ins_stmt = $db->prepare(
                 "INSERT INTO `forum_forums`
                  (`ff_name`, `ff_desc`, `ff_auth`, `ff_lp_poster_name`,
                  `ff_lp_t_name`)
-                 VALUES('$name', '$desc', '$auth', 'N/A', 'N/A')");
+                 VALUES(?, ?, ?, 'N/A', 'N/A')");
+        $ins_stmt->bind_param("sss", $name, $desc, $auth);
+        $ins_stmt->execute();
         echo 'Forum ' . $name
                 . ' added to the game.<br />&gt; <a href="staff.php">Goto Main</a>';
         stafflog_add('Created ' . $auth . ' Forum ' . $name);
@@ -141,11 +145,13 @@ function edit_forum_configure(): void
     }
     staff_csrf_stdverify('staff_editforum1',
         'staff_forums.php?action=editforum');
-    $q =
-        $db->query(
+    $stmt = $db->prepare(
             "SELECT `ff_auth`, `ff_name`, `ff_desc`
                          FROM `forum_forums`
-                         WHERE `ff_id` = {$_POST['id']}");
+                         WHERE `ff_id` = ?");
+    $stmt->bind_param("i", $_POST['id']);
+    $stmt->execute();
+    $q = $stmt->get_result();
     if ($db->num_rows($q) == 0)
     {
         $db->free_result($q);
@@ -195,11 +201,11 @@ function edit_forum_do(): void
             && preg_match(
                 "/^[a-z0-9_]+([\\s]{1}[a-z0-9_]|[a-z0-9_])+$/i",
                 $_POST['name']))
-            ? $db->escape(strip_tags(stripslashes($_POST['name'])))
+            ? strip_tags(stripslashes($_POST['name']))
             : '';
     $desc =
         (isset($_POST['desc']))
-            ? $db->escape(strip_tags(stripslashes($_POST['desc'])))
+            ? strip_tags(stripslashes($_POST['desc']))
             : '';
     $auth =
         (isset($_POST['auth'])
@@ -217,12 +223,14 @@ function edit_forum_do(): void
     }
     staff_csrf_stdverify('staff_editforum2',
         'staff_forums.php?action=editforum');
-    $q =
-        $db->query(
+    $chk2_stmt = $db->prepare(
             "SELECT COUNT(`ff_id`)
                          FROM `forum_forums`
-                         WHERE `ff_name` = '{$name}'
-                         AND `ff_id` != {$_POST['id']}");
+                         WHERE `ff_name` = ?
+                         AND `ff_id` != ?");
+    $chk2_stmt->bind_param("si", $name, $_POST['id']);
+    $chk2_stmt->execute();
+    $q = $chk2_stmt->get_result();
     if ($db->fetch_single($q) > 0)
     {
         $db->free_result($q);
@@ -232,11 +240,13 @@ function edit_forum_do(): void
         exit;
     }
     $db->free_result($q);
-    $q =
-        $db->query(
+    $chk3_stmt = $db->prepare(
             "SELECT COUNT(`ff_id`)
                          FROM `forum_forums`
-                         WHERE `ff_id` = {$_POST['id']}");
+                         WHERE `ff_id` = ?");
+    $chk3_stmt->bind_param("i", $_POST['id']);
+    $chk3_stmt->execute();
+    $q = $chk3_stmt->get_result();
     if ($db->fetch_single($q) == 0)
     {
         $db->free_result($q);
@@ -246,11 +256,13 @@ function edit_forum_do(): void
         exit;
     }
     $db->free_result($q);
-    $db->query(
-        "UPDATE `forum_forums`
-                 SET `ff_desc` = '$desc', `ff_name` = '$name',
-                 `ff_auth` = '$auth'
-                 WHERE `ff_id` = {$_POST['id']}");
+    $upd_stmt = $db->prepare(
+            "UPDATE `forum_forums`
+                 SET `ff_desc` = ?, `ff_name` = ?,
+                 `ff_auth` = ?
+                 WHERE `ff_id` = ?");
+    $upd_stmt->bind_param("sssi", $desc, $name, $auth, $_POST['id']);
+    $upd_stmt->execute();
     echo 'Forum ' . $name
         . ' was edited successfully.<br />
                 &gt; <a href="staff.php">Goto Main</a>';
@@ -303,12 +315,13 @@ function delforum(): void
             $h->endpage();
             exit;
         }
-        $q =
-                $db->query(
+        $cnt_stmt = $db->prepare(
                         "SELECT COUNT(`ff_id`)
                          FROM `forum_forums`
-                         WHERE `ff_id` IN({$_POST['forum']},
-                         {$_POST['forum2']})");
+                         WHERE `ff_id` IN(?, ?)");
+        $cnt_stmt->bind_param("ii", $_POST['forum'], $_POST['forum2']);
+        $cnt_stmt->execute();
+        $q = $cnt_stmt->get_result();
         if ($db->fetch_single($q) < 2)
         {
             $db->free_result($q);
@@ -318,25 +331,33 @@ function delforum(): void
             exit;
         }
         $db->free_result($q);
-        $db->query(
+        $upd_posts_stmt = $db->prepare(
                 "UPDATE `forum_posts`
-                 SET `fp_forum_id` = {$_POST['forum2']}
-                 WHERE `fp_forum_id` = {$_POST['forum']}");
-        $db->query(
+                 SET `fp_forum_id` = ?
+                 WHERE `fp_forum_id` = ?");
+        $upd_posts_stmt->bind_param("ii", $_POST['forum2'], $_POST['forum']);
+        $upd_posts_stmt->execute();
+        $upd_topics_stmt = $db->prepare(
                 "UPDATE `forum_topics`
-                 SET `ft_forum_id` = {$_POST['forum2']}
-                 WHERE `ft_forum_id` = {$_POST['forum']}");
+                 SET `ft_forum_id` = ?
+                 WHERE `ft_forum_id` = ?");
+        $upd_topics_stmt->bind_param("ii", $_POST['forum2'], $_POST['forum']);
+        $upd_topics_stmt->execute();
         recache_forum($_POST['forum2']);
-        $q =
-                $db->query(
+        $fname_stmt = $db->prepare(
                         "SELECT `ff_name`
                          FROM `forum_forums`
-                         WHERE `ff_id` = {$_POST['forum']}");
+                         WHERE `ff_id` = ?");
+        $fname_stmt->bind_param("i", $_POST['forum']);
+        $fname_stmt->execute();
+        $q = $fname_stmt->get_result();
         $old = $db->fetch_single($q);
         $db->free_result($q);
-        $db->query(
+        $del_f_stmt = $db->prepare(
                 "DELETE FROM `forum_forums`
-                 WHERE `ff_id` = {$_POST['forum']}");
+                 WHERE `ff_id` = ?");
+        $del_f_stmt->bind_param("i", $_POST['forum']);
+        $del_f_stmt->execute();
         echo 'Forum ' . $old
                 . ' deleted.<br />
         &gt; <a href="staff.php">Goto Main</a>';
@@ -387,54 +408,64 @@ function recache_forum($forum): void
         return;
     }
     echo "Recaching forum ID $forum ... ";
-    $q =
-            $db->query(
+    $rc_stmt = $db->prepare(
                     "SELECT `fp_poster_name`, `fp_time`, `fp_poster_id`,
                      `ft_name`, `ft_id`
                      FROM `forum_posts` AS `p`
                      LEFT JOIN `forum_topics` AS `t`
                      ON `p`.`fp_topic_id` = `t`.`ft_id`
-                     WHERE `p`.`fp_forum_id` = {$forum}
+                     WHERE `p`.`fp_forum_id` = ?
                      ORDER BY `p`.`fp_time` DESC
                      LIMIT 1");
+    $rc_stmt->bind_param("i", $forum);
+    $rc_stmt->execute();
+    $q = $rc_stmt->get_result();
     if ($db->num_rows($q) == 0)
     {
         $db->free_result($q);
-        $db->query(
+        $upd_empty_stmt = $db->prepare(
                 "UPDATE `forum_forums`
                  SET `ff_lp_time` = 0, `ff_lp_poster_id` = 0,
                  `ff_lp_poster_name` = 'N/A', `ff_lp_t_id` = 0,
                  `ff_lp_t_name` = 'N/A', `ff_posts` = 0, `ff_topics` = 0
-                  WHERE `ff_id` = {$forum}");
+                  WHERE `ff_id` = ?");
+        $upd_empty_stmt->bind_param("i", $forum);
+        $upd_empty_stmt->execute();
     }
     else
     {
         $r = $db->fetch_row($q);
         $db->free_result($q);
-        $tn = $db->escape($r['ft_name']);
-        $pn = $db->escape($r['fp_poster_name']);
-        $posts_q =
-                $db->query(
+        $posts_stmt = $db->prepare(
                         "SELECT COUNT(`fp_id`)
-        					   FROM `forum_posts`
-        					   WHERE `fp_forum_id` = {$forum}");
+        				   FROM `forum_posts`
+        				   WHERE `fp_forum_id` = ?");
+        $posts_stmt->bind_param("i", $forum);
+        $posts_stmt->execute();
+        $posts_q = $posts_stmt->get_result();
         $posts = $db->fetch_single($posts_q);
         $db->free_result($posts_q);
-        $topics_q =
-                $db->query(
+        $topics_stmt = $db->prepare(
                         "SELECT COUNT(`ft_id`)
-        					   FROM `forum_topics`
-        					   WHERE `ft_forum_id` = {$forum}");
+        				   FROM `forum_topics`
+        				   WHERE `ft_forum_id` = ?");
+        $topics_stmt->bind_param("i", $forum);
+        $topics_stmt->execute();
+        $topics_q = $topics_stmt->get_result();
         $topics = $db->fetch_single($topics_q);
         $db->free_result($topics_q);
-        $db->query(
+        $upd_f_stmt = $db->prepare(
                 "UPDATE `forum_forums`
-                 SET `ff_lp_time` = {$r['fp_time']},
-                 `ff_lp_poster_id` = {$r['fp_poster_id']},
-                 `ff_lp_poster_name` = '$pn', `ff_lp_t_id` = {$r['ft_id']},
-                 `ff_lp_t_name` = '$tn', `ff_posts` = $posts,
-                 `ff_topics` = $topics
-                 WHERE `ff_id` = {$forum}");
+                 SET `ff_lp_time` = ?,
+                 `ff_lp_poster_id` = ?,
+                 `ff_lp_poster_name` = ?, `ff_lp_t_id` = ?,
+                 `ff_lp_t_name` = ?, `ff_posts` = ?,
+                 `ff_topics` = ?
+                 WHERE `ff_id` = ?");
+        $upd_f_stmt->bind_param("iisisiii", $r['fp_time'], $r['fp_poster_id'],
+                $r['fp_poster_name'], $r['ft_id'], $r['ft_name'],
+                $posts, $topics, $forum);
+        $upd_f_stmt->execute();
     }
     echo ' ... Done<br />';
 }

@@ -172,11 +172,11 @@ function do_pass_change(): void
     }
     else
     {
-        // Re-encode password
+        // Re-encode password and clear legacy salt since bcrypt manages its own salt
         $new_psw = $db->escape(encode_password($newpw, $ir['pass_salt']));
         $db->query(
                 "UPDATE `users`
-                 SET `userpass` = '{$new_psw}'
+                 SET `userpass` = '{$new_psw}', `pass_salt` = ''
                  WHERE `userid` = {$ir['userid']}");
         echo "Password changed!<br />
         &gt; <a href='preferences.php'>Go Back</a>";

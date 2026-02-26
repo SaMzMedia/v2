@@ -972,8 +972,8 @@ function stafflog_add(string $text): void
  */
 function request_csrf_code(string $formid): string
 {
-    // Generate the token
-    $token = md5((string)mt_rand());
+    // Generate a cryptographically secure token
+    $token = bin2hex(random_bytes(32));
     // Insert/Update it
     $issue_time = time();
     $_SESSION["csrf_{$formid}"] =
@@ -1030,54 +1030,58 @@ function verify_csrf_code(string $formid, string $code): bool
  * Given a password input given by the user and their actual details,
  * determine whether the password entered was correct.
  *
- * Note that password-salt systems don't require the extra md5() on the $input.
- * This is only here to ensure backwards compatibility - that is,
- * a v2 game can be upgraded to use the password salt system without having
- * previously used it, without resetting every user's password.
+ * Supports both bcrypt hashes (new) and legacy MD5-based hashes (old).
+ * Legacy passwords are identified by the absence of a recognized PHP
+ * password_hash() algorithm marker.
  *
  * @param string $input The input password given by the user.
  * 						Should be without slashes.
- * @param string $salt 	The user's unique pass salt
- * @param string $pass	The user's encrypted password
+ * @param string $salt 	The user's unique pass salt (used for legacy MD5 only)
+ * @param string $pass	The user's stored password hash
  *
  * @return bool    true for equal, false for not (login failed etc)
  *
  */
 function verify_user_password(string $input, string $salt, string $pass): bool
 {
-    return ($pass === encode_password($input, $salt));
+    // Detect bcrypt or other modern PHP-managed hashes
+    if (password_get_info($pass)['algo'] !== 0)
+    {
+        return password_verify($input, $pass);
+    }
+    // Legacy: salted MD5 (md5($salt . md5($password)))
+    return ($pass === md5($salt . md5($input)));
 }
 
 /**
- * Given a password and a salt, encode them to the form which is stored in
- * the game's database.
+ * Given a password, encode it using bcrypt for storage in the database.
  *
- * @param string $password 		The password to be encoded
- * @param string $salt			The user's unique pass salt
- * @param bool $already_md5	Whether the specified password is already
- * 								a md5 hash. This would be true for legacy
- * 								v2 passwords.
+ * The $salt and $already_md5 parameters are kept for backwards-compatible
+ * call sites but are no longer used; bcrypt generates its own internal salt.
  *
- * @return string	The resulting encoded password.
+ * @param string $password 		The plaintext password to be encoded
+ * @param string $salt			Unused (kept for BC); bcrypt salts internally
+ * @param bool $already_md5		Unused (kept for BC)
+ *
+ * @return string	The bcrypt hash of the password.
  */
 function encode_password(string $password, string $salt, bool $already_md5 = false): string
 {
-    if (!$already_md5)
-    {
-        $password = md5($password);
-    }
-    return md5($salt . $password);
+    return password_hash($password, PASSWORD_BCRYPT);
 }
 
 /**
  * Generate a salt to use to secure a user's password
  * from rainbow table attacks.
  *
- * @return string	The generated salt, 8 alphanumeric characters
+ * Note: bcrypt (used by encode_password) generates its own internal salt,
+ * so this value is only relevant for legacy MD5 password paths.
+ *
+ * @return string	The generated salt as a hex string
  */
 function generate_pass_salt(): string
 {
-    return substr(md5((string)microtime(true)), 0, 8);
+    return bin2hex(random_bytes(8));
 }
 
 /**

@@ -52,27 +52,39 @@ else
     $mem = $db->fetch_row($uq);
     $db->free_result($uq);
     $login_failed = false;
-    // Pass Salt generation: autofix
-    if (empty($mem['pass_salt']))
+    // Legacy no-salt MD5: auto-upgrade to bcrypt on successful login
+    if (empty($mem['pass_salt']) && password_get_info($mem['userpass'])['algo'] === 0)
     {
         if (md5($raw_password) != $mem['userpass'])
         {
             $login_failed = true;
         }
-        $salt = generate_pass_salt();
-        $enc_psw = encode_password($mem['userpass'], $salt, true);
-        $e_salt = $db->escape($salt); // in case of changed salt function
-        $e_encpsw = $db->escape($enc_psw); // ditto for password encoder
-        $db->query(
-                "UPDATE `users`
-        		 SET `pass_salt` = '{$e_salt}', `userpass` = '{$e_encpsw}'
-        		 WHERE `userid` = {$mem['userid']}");
+        else
+        {
+            // Upgrade the stored password from plain MD5 to bcrypt
+            $new_hash = password_hash($raw_password, PASSWORD_BCRYPT);
+            $e_hash = $db->escape($new_hash);
+            $db->query(
+                    "UPDATE `users`
+            		 SET `pass_salt` = '', `userpass` = '$e_hash'
+            		 WHERE `userid` = {$mem['userid']}");
+        }
     }
     else
     {
         $login_failed =
                 !(verify_user_password($raw_password, $mem['pass_salt'],
                         $mem['userpass']));
+        // Auto-upgrade legacy salted MD5 passwords to bcrypt on successful login
+        if (!$login_failed && password_get_info($mem['userpass'])['algo'] === 0)
+        {
+            $new_hash = password_hash($raw_password, PASSWORD_BCRYPT);
+            $e_hash = $db->escape($new_hash);
+            $db->query(
+                    "UPDATE `users`
+                     SET `pass_salt` = '', `userpass` = '$e_hash'
+                     WHERE `userid` = {$mem['userid']}");
+        }
     }
     if ($login_failed)
     {

@@ -125,7 +125,7 @@ class StaffRolesManagement
             $conf['update']             .= $column . ' = ' . (isset($_POST[$column]) ? 1 : 0) . ',';
         }
         $get_dupe = $this->db->query(
-            'SELECT COUNT(*) FROM staff_roles WHERE LOWER(name) = \'' . strtolower($_POST['name']) . '\'' . ($role_id ? ' AND id <> ' . $role_id : '')
+            'SELECT COUNT(*) FROM staff_roles WHERE LOWER(name) = \'' . $this->db->escape(strtolower($_POST['name'])) . '\'' . ($role_id ? ' AND id <> ' . $role_id : '')
         );
         if ($this->db->fetch_single($get_dupe)) {
             $this->db->free_result($get_dupe);
